@@ -1216,7 +1216,7 @@ fn start_executing_work<B: WriteBackendMethods>(
     allocator_config: Arc<ModuleConfig>,
     mut allocator_module: Option<ModuleCodegen<B::Module>>,
     coordinator_send: Sender<Message<B>>,
-) -> thread::JoinHandle<Result<MaybeLtoModules<B>, ()>> {
+) -> CoordinatorTask<B> {
     let sess = tcx.sess;
     let prof = sess.prof.clone();
     let incr_comp_session =
@@ -1235,7 +1235,9 @@ fn start_executing_work<B: WriteBackendMethods>(
     // tokens before releasing them, so we can never accidentally release the last token
     // permanently held by rustc process.
     let parallel = match sess.opts.jobs.backend {
-        JobsMode::Parallel(n) if backend.supports_parallel() => Some(n),
+        JobsMode::Parallel(n) if !cfg!(target_os = "wasi") && backend.supports_parallel() => {
+            Some(n)
+        }
         _ => None,
     };
     let jobserver_helper = parallel.map(|_| {
@@ -1496,7 +1498,9 @@ fn start_executing_work<B: WriteBackendMethods>(
                     let additional_running = std::cmp::min(extra_tokens, work_items.len());
                     let anticipated_running = running_with_own_token + additional_running + 1;
 
-                    if !queue_full_enough(work_items.len(), anticipated_running) {
+                    if cfg!(target_os = "wasi")
+                        || !queue_full_enough(work_items.len(), anticipated_running)
+                    {
                         // The queue is not full enough, process more codegen units:
                         if codegen_worker_send.send(CguMessage).is_err() {
                             panic!("Could not send CguMessage to main thread")
@@ -1781,6 +1785,9 @@ fn start_executing_work<B: WriteBackendMethods>(
             }),
         }))
     };
+    #[cfg(target_os = "wasi")]
+    return CoordinatorTask(Box::new(f));
+    #[cfg(not(target_os = "wasi"))]
     return std::thread::Builder::new()
         .name("coordinator".to_owned())
         .spawn(f)
@@ -1907,6 +1914,9 @@ fn spawn_work<'a, B: WriteBackendMethods>(
         };
         drop(coordinator_send.send(msg));
     };
+    if cfg!(target_os = "wasi") {
+        return f();
+    }
     std::thread::Builder::new()
         .name(name)
         .stack_size(stack_size)
@@ -1959,6 +1969,9 @@ fn spawn_thin_lto_work<B: WriteBackendMethods>(
         };
         drop(coordinator_send.send(msg));
     };
+    if cfg!(target_os = "wasi") {
+        return f();
+    }
     std::thread::Builder::new()
         .name(name)
         .stack_size(stack_size)
@@ -2078,9 +2091,26 @@ impl SharedEmitterMain {
     }
 }
 
+#[cfg(not(target_os = "wasi"))]
+type CoordinatorTask<B> = thread::JoinHandle<Result<MaybeLtoModules<B>, ()>>;
+
+// A WASI host has one execution thread. Collect the CGU messages first, then
+// drain them with the same coordinator and LLVM passes when the driver joins.
+#[cfg(target_os = "wasi")]
+struct CoordinatorTask<B: WriteBackendMethods>(
+    Box<dyn FnOnce() -> Result<MaybeLtoModules<B>, ()> + Send>,
+);
+
+#[cfg(target_os = "wasi")]
+impl<B: WriteBackendMethods> CoordinatorTask<B> {
+    fn join(self) -> thread::Result<Result<MaybeLtoModules<B>, ()>> {
+        Ok((self.0)())
+    }
+}
+
 pub struct Coordinator<B: WriteBackendMethods> {
     sender: Sender<Message<B>>,
-    future: Option<thread::JoinHandle<Result<MaybeLtoModules<B>, ()>>>,
+    future: Option<CoordinatorTask<B>>,
     // Only used for the Message type.
     phantom: PhantomData<B>,
 }
@@ -2097,7 +2127,10 @@ impl<B: WriteBackendMethods> Drop for Coordinator<B> {
             // If we haven't joined yet, signal to the coordinator that it should spawn no more
             // work, and wait for worker threads to finish.
             drop(self.sender.send(Message::CodegenAborted::<B>));
+            #[cfg(not(target_os = "wasi"))]
             drop(future.join());
+            #[cfg(target_os = "wasi")]
+            drop(future);
         }
     }
 }
@@ -2120,9 +2153,15 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
         incr_comp_session: Option<&IncrCompSession>,
         crate_info: &CrateInfo,
     ) -> (CompiledModules, WorkProductMap) {
-        self.shared_emitter_main.check(sess, true);
+        if !cfg!(target_os = "wasi") {
+            self.shared_emitter_main.check(sess, true);
+        }
 
-        let maybe_lto_modules = sess.time("join_worker_thread", || match self.coordinator.join() {
+        let joined = sess.time("join_worker_thread", || self.coordinator.join());
+        if cfg!(target_os = "wasi") {
+            self.shared_emitter_main.check(sess, true);
+        }
+        let maybe_lto_modules = match joined {
             Ok(Ok(maybe_lto_modules)) => maybe_lto_modules,
             Ok(Err(())) => {
                 sess.dcx().abort_if_errors();
@@ -2131,7 +2170,7 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
             Err(_) => {
                 bug!("panic during codegen/LLVM phase");
             }
-        });
+        };
 
         sess.dcx().abort_if_errors();
 
@@ -2229,6 +2268,9 @@ impl<B: WriteBackendMethods> OngoingCodegen<B> {
     }
 
     pub(crate) fn wait_for_signal_to_codegen_item(&self) {
+        if cfg!(target_os = "wasi") {
+            return;
+        }
         match self.codegen_worker_receive.recv() {
             Ok(CguMessage) => {
                 // Ok to proceed.

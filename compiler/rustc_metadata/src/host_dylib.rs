@@ -1,7 +1,10 @@
+#[cfg(not(target_os = "wasi"))]
 use std::error::Error;
 use std::path::Path;
+#[cfg(not(target_os = "wasi"))]
 use std::time::Duration;
 
+#[cfg(not(target_os = "wasi"))]
 use rustc_fs_util::try_canonicalize;
 use rustc_proc_macro::bridge::client::Client as ProcMacroClient;
 use rustc_session::StableCrateId;
@@ -9,10 +12,12 @@ use tracing::debug;
 
 use crate::locator::CrateError;
 
+#[cfg(not(target_os = "wasi"))]
 fn format_dlopen_err(e: &(dyn std::error::Error + 'static)) -> String {
     e.sources().map(|e| format!(": {e}")).collect()
 }
 
+#[cfg(not(target_os = "wasi"))]
 fn attempt_load_dylib(path: &Path) -> Result<libloading::Library, libloading::Error> {
     #[cfg(target_os = "aix")]
     if let Some(ext) = path.extension()
@@ -40,6 +45,7 @@ fn attempt_load_dylib(path: &Path) -> Result<libloading::Library, libloading::Er
 // proc-macro DLL with `Error::LoadLibraryExW`. It is suspected that something in the
 // system still holds a lock on the file, so we retry a few times before calling it
 // an error.
+#[cfg(not(target_os = "wasi"))]
 fn load_dylib(path: &Path, max_attempts: usize) -> Result<libloading::Library, String> {
     assert!(max_attempts > 0);
 
@@ -103,6 +109,7 @@ impl From<DylibError> for CrateError {
     }
 }
 
+#[cfg(not(target_os = "wasi"))]
 pub unsafe fn load_symbol_from_dylib<T: Copy>(
     path: &Path,
     sym_name: &str,
@@ -121,6 +128,14 @@ pub unsafe fn load_symbol_from_dylib<T: Copy>(
     std::mem::forget(lib);
 
     Ok(*sym)
+}
+
+#[cfg(target_os = "wasi")]
+pub unsafe fn load_symbol_from_dylib<T: Copy>(
+    path: &Path,
+    _sym_name: &str,
+) -> Result<T, DylibError> {
+    Err(DylibError::DlOpen(path.display().to_string(), "dynamic loading unavailable on WASI".into()))
 }
 
 pub(crate) fn dlsym_proc_macros(

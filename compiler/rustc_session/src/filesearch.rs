@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{env, fs, iter};
 
+#[cfg(any(unix, windows))]
 use rustc_fs_util::try_canonicalize;
 use rustc_target::spec::Target;
 
@@ -341,6 +342,9 @@ pub(crate) fn default_sysroot() -> PathBuf {
         rustlib_path.exists().then_some(p)
     }
 
+    if cfg!(target_os = "wasi") {
+        return PathBuf::from("/");
+    }
     from_env_args_next()
         .unwrap_or_else(|| default_from_rustc_driver_dll().expect("Failed finding sysroot"))
 }

@@ -175,6 +175,16 @@ fn main() {
         println!("cargo:rustc-check-cfg=cfg(llvm_component,values(\"{component}\"))");
     }
 
+    if env::var("TARGET").as_deref() == Ok("wasm32-wasip1")
+        && let Some(dir) = tracked_env_var_os("RUSTC_WASI_LLVM")
+    {
+        let dir = PathBuf::from(dir);
+        println!("cargo:rerun-if-changed={}", dir.join("libllvm-wrapper.a").display());
+        println!("cargo:rustc-link-search=native={}", dir.display());
+        println!(r#"cargo:rustc-cfg=llvm_component="webassembly""#);
+        return;
+    }
+
     if tracked_env_var_os("RUST_CHECK").is_some() {
         // If we're just running `check`, there's no need for LLVM to be built.
         return;

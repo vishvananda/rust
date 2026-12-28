@@ -45,6 +45,10 @@ pub fn check_file_is_writeable(file: &Path, sess: &Session) {
 fn is_writeable(p: &Path) -> bool {
     match p.metadata() {
         Err(..) => true,
+        // WASI reports no Unix mode bits. Probe the capability without truncating the file.
+        Ok(_) if cfg!(target_os = "wasi") => {
+            std::fs::OpenOptions::new().write(true).open(p).is_ok()
+        }
         Ok(m) => !m.permissions().readonly(),
     }
 }

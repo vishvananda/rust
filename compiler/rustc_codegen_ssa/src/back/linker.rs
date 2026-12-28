@@ -112,6 +112,10 @@ pub(crate) fn get_linker<'a>(
         }
     }
 
+    if cfg!(target_os = "wasi") && matches!(flavor, LinkerFlavor::WasmLld(Cc::No)) {
+        return Box::new(WasmLd::new(cmd, sess));
+    }
+
     // The compiler's sysroot often has some bundled tools, so add it to the
     // PATH for the child.
     let mut new_path = sess.get_tools_search_paths(self_contained);

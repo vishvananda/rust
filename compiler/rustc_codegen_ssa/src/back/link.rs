@@ -1289,6 +1289,29 @@ fn link_natively(
     // May have not found libraries in the right formats.
     sess.dcx().abort_if_errors();
 
+    #[cfg(target_os = "wasi")]
+    if matches!(flavor, LinkerFlavor::WasmLld(Cc::No)) {
+        use std::ffi::{CString, c_char};
+
+        unsafe extern "C" {
+            fn wasm_lld(argc: usize, argv: *const *const c_char) -> i32;
+        }
+
+        let args = cmd
+            .get_args()
+            .iter()
+            .map(|arg| CString::new(arg.as_encoded_bytes()).expect("NUL in linker argument"))
+            .collect::<Vec<_>>();
+        let argv = std::iter::once(c"wasm-ld".as_ptr())
+            .chain(args.iter().map(|s| s.as_ptr()))
+            .collect::<Vec<_>>();
+        // The owned C strings and the pointer array outlive the synchronous call.
+        if unsafe { wasm_lld(argv.len(), argv.as_ptr()) } != 0 {
+            sess.dcx().fatal("wasm-ld failed");
+        }
+        return;
+    }
+
     // Invoke the system linker
     info!("{cmd:?}");
     let unknown_arg_regex =

@@ -1,6 +1,6 @@
 // tidy-alphabetical-start
 #![allow(internal_features)]
-#![feature(error_iter)]
+#![cfg_attr(not(target_os = "wasi"), feature(error_iter))]
 #![feature(file_buffered)]
 #![feature(gen_blocks)]
 #![feature(macro_metavar_expr)]

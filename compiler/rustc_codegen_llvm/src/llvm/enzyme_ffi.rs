@@ -153,12 +153,14 @@ pub(crate) mod Enzyme_AD {
         EnzymeSetCLBool: EnzymeSetCLBoolFn,
         EnzymeSetCLString: EnzymeSetCLStringFn,
         pub registerEnzymeAndPassPipeline: *const c_void,
+        #[cfg(not(target_os = "wasi"))]
         lib: libloading::Library,
     }
 
     unsafe impl Sync for EnzymeWrapper {}
     unsafe impl Send for EnzymeWrapper {}
 
+    #[cfg(not(target_os = "wasi"))]
     fn load_ptr_by_symbol_mut_void(
         lib: &libloading::Library,
         bytes: &[u8],
@@ -176,6 +178,7 @@ pub(crate) mod Enzyme_AD {
     // =>
     // let ABC = load_ptr_mut_void(&lib, b"ABC")?;
     // let XYZ = load_ptr_mut_void(&lib, b"XYZ")?;
+    #[cfg(not(target_os = "wasi"))]
     macro_rules! load_ptrs_by_symbols_mut_void {
         ($lib:expr, $($name:ident),* $(,)?) => {
             $(
@@ -190,6 +193,7 @@ pub(crate) mod Enzyme_AD {
     // =>
     // let ABC: libloading::Symbol<'_, ABCFn> = unsafe { lib.get(b"ABC")? };
     // let XYZ: libloading::Symbol<'_, XYZFn> = unsafe { lib.get(b"XYZ")? };
+    #[cfg(not(target_os = "wasi"))]
     macro_rules! load_ptrs_by_symbols_fn {
         ($lib:expr, $($name:ident : $ty:ty),* $(,)?) => {
             $(
@@ -207,6 +211,7 @@ pub(crate) mod Enzyme_AD {
         LoadFailed { err: String },
     }
 
+    #[cfg(not(target_os = "wasi"))]
     impl From<libloading::Error> for EnzymeLibraryError {
         fn from(err: libloading::Error) -> Self {
             Self::LoadFailed { err: format!("{err:?}") }
@@ -371,6 +376,12 @@ pub(crate) mod Enzyme_AD {
             }
         }
 
+        #[cfg(target_os = "wasi")]
+        fn call_dynamic(_: &rustc_session::config::Sysroot) -> Result<Self, EnzymeLibraryError> {
+            Err(EnzymeLibraryError::LoadFailed { err: "dynamic loading unavailable on WASI".into() })
+        }
+
+        #[cfg(not(target_os = "wasi"))]
         #[allow(non_snake_case)]
         fn call_dynamic(
             sysroot: &rustc_session::config::Sysroot,

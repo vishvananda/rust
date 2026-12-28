@@ -17,6 +17,7 @@ pub(crate) struct RustOffloadWrapper {
     LLVMRustOffloadMapper: LLVMRustOffloadMapperFn,
     LLVMRustOffloadWrapImages: LLVMRustOffloadWrapImagesFn,
     // Keep the dynamic library loaded while the function pointers are used.
+    #[cfg(not(target_os = "wasi"))]
     _lib: libloading::Library,
 }
 
@@ -26,6 +27,7 @@ pub(crate) enum RustOffloadLibraryError {
     LoadFailed { err: String },
 }
 
+#[cfg(not(target_os = "wasi"))]
 impl From<libloading::Error> for RustOffloadLibraryError {
     fn from(err: libloading::Error) -> Self {
         Self::LoadFailed { err: format!("{err:?}") }
@@ -62,6 +64,12 @@ impl RustOffloadWrapper {
         unsafe { (self.LLVMRustOffloadWrapImages)(host_m, device_image_path.as_ptr()) }
     }
 
+    #[cfg(target_os = "wasi")]
+    fn call_dynamic(_: &rustc_session::config::Sysroot) -> Result<Self, RustOffloadLibraryError> {
+        Err(RustOffloadLibraryError::LoadFailed { err: "dynamic loading unavailable on WASI".into() })
+    }
+
+    #[cfg(not(target_os = "wasi"))]
     fn call_dynamic(
         sysroot: &rustc_session::config::Sysroot,
     ) -> Result<Self, RustOffloadLibraryError> {
