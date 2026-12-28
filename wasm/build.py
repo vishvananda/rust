@@ -67,9 +67,9 @@ def wrappers(bin_dir, inputs, include):
 
     root = inputs / "emscripten/cache/sysroot"
     common = ["--target=wasm32-unknown-emscripten", f"--sysroot={root}",
-              "-isystem", root / "include/compat", "-O2", "-c"]
+              "-isystem", root / "include/compat", "-O3", "-c"]
     run(bin_dir / "clang", *common, "platform.c", "-o", OUT / "platform.o")
-    run(bin_dir / "clang", "--target=" + TARGET, "-O2", "-D_WASI_EMULATED_MMAN",
+    run(bin_dir / "clang", "--target=" + TARGET, "-O3", "-D_WASI_EMULATED_MMAN",
         "-c", "files.c", "-o", OUT / "files.o")
 
     def compile_cpp(src):
