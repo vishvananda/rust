@@ -14,7 +14,7 @@ path = "main.rs"
 rustc_driver_impl = { path = "../compiler/rustc_driver_impl", features = ["llvm"] }
 
 [profile.release]
-opt-level = 2
+opt-level = 3
 panic = "abort"
 codegen-units = 8
 lto = "off"

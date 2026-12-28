@@ -52,7 +52,7 @@ async function test(files) {
     }
   `)))
   const compile = (...args) => run(module, root, [
-    'rustc', '--sysroot', '/', '--edition=2024', '--target', 'wasm32-wasip1', '-Cpanic=abort', '-O', ...args,
+    'rustc', '--sysroot', '/', '--edition=2024', '--target', 'wasm32-wasip1', '-Cpanic=abort', '-Copt-level=3', ...args,
   ])
   await compile('numbers.rs', '--crate-type=rlib', '-Ccodegen-units=1', '-o', 'libnumbers.rlib')
   const main = ['main.rs', '--extern', 'numbers=libnumbers.rlib']
