@@ -53,6 +53,23 @@ checks their output. It also checks that invalid Rust receives error E0308.
 The server supplies source-independent inputs. All code generation, linking
 and execution happen in the browser.
 
+### Optimize the browser host
+
+For browser deployment, run Binaryen 131 once on the linked compiler. The
+Rust and C++ sources are already compiled at level 3. Binaryen can optimize
+across the linked Wasm module and reduce the amount of code Chromium has
+to compile. This step leaves the programs you compile with rustc untouched.
+Run from the repository root with `wasm-opt` on PATH.
+
+```sh
+binary=build/wasm-host/wasm32-wasip1/release/rustc-wasi.wasm
+wasm-opt --all-features -O3 "$binary" -o "$binary.opt.wasm"
+RUSTC_WASI_MODULE="$PWD/$binary.opt.wasm" npm --prefix wasm test
+```
+
+When comparing compilers, apply the same post-link settings to each Wasm
+host. If a packaging step already does this, supply the original binary.
+
 ## Execution model and limits
 
 * Each compiler invocation uses a fresh instance. One worker owns both the

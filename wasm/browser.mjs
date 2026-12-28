@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 import { chromium } from 'playwright'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
-const compiler = join(here, '../build/wasm-host/wasm32-wasip1/release/rustc-wasi.wasm')
+const compiler = process.env.RUSTC_WASI_MODULE || join(here, '../build/wasm-host/wasm32-wasip1/release/rustc-wasi.wasm')
 const lib = execFileSync('rustc', ['+1.101.0', '--print', 'target-libdir', '--target', 'wasm32-wasip1'],
   { encoding: 'utf8' }).trim()
 const shim = join(here, 'node_modules/@bjorn3/browser_wasi_shim/dist')
